@@ -2,6 +2,17 @@ window.__ModuleLoader__.load({
   id: '@satanfire/dsh-ui-style',
   factory(require) {
     const React = require('react');
+    /* Portal helper: the composer's scrollport would clip an inline panel, so
+       the cost panel renders on `document.body` the way the shipped dock
+       dialogs do. A missing module degrades to inline rendering, never a throw. */
+    const createPortal = (() => {
+      try {
+        const ReactDOM = require('react-dom');
+        return typeof ReactDOM.createPortal === 'function' ? ReactDOM.createPortal : null;
+      } catch {
+        return null;
+      }
+    })();
     const MONO_FONT =
       'ui-monospace, "SF Mono", Menlo, Consolas, "Cascadia Mono", "Source Code Pro", monospace';
 
@@ -29,26 +40,37 @@ window.__ModuleLoader__.load({
        override on the composer card. Rows carry [data-chat-flow-kind]
        (user / steering / assistant-step / tool-call / ...). Colors are
        forced with !important because markdown nodes set their own color
-       and would win over row-level inheritance. */
+       and would win over row-level inheritance.
+
+       The mono face reaches the subtree by inheritance and through
+       --dsw-font-family, so code surfaces that read the code-font token keep
+       the font chosen in Settings; only corners are swept, because the flat
+       look is the point of the theme. */
     const CSS = `
-      [data-conversation-scroll],
-      [data-conversation-scroll] * {
-        font-family: ${MONO_FONT} !important;
-        border-radius: 0 !important;
-      }
       [data-conversation-scroll] {
+        font-family: ${MONO_FONT};
+        --dsw-font-family: ${MONO_FONT};
         letter-spacing: 0.01em;
-        --dsh-chat-content-width: calc(100% - 24px);
+        /* The width handles publish --dsh-chat-user-width on the conversation
+           body; follow a dragged width instead of always going full-bleed. */
+        --dsh-chat-content-width: var(--dsh-chat-user-width, calc(100% - 24px));
         background: var(--dsh-ui-bg, #282a36);
+      }
+      [data-conversation-scroll] * {
+        border-radius: 0 !important;
       }
 
       /* Composer: full-bleed like the transcript. Override the derived
          layout variables on the composer seat so the card and its docks
          (stats row included) widen together — widening the card element
-         alone dislodges the surrounding docks. */
+         alone dislodges the surrounding docks. A dragged width wins over the
+         full-bleed default, and the card stays 32px wider than the text. */
       [data-composer-seat] {
-        --dsh-chat-content-width: calc(100% - 48px);
-        --dsh-composer-card-max-width: calc(100% - 16px);
+        --dsh-chat-content-width: var(--dsh-chat-user-width, calc(100% - 48px));
+        --dsh-composer-card-max-width: min(
+          calc(var(--dsh-chat-content-width) + 32px),
+          calc(100% - 16px)
+        );
       }
 
       /* User prompt: terminal-input echo — purple-tinted flat block,
@@ -136,6 +158,48 @@ window.__ModuleLoader__.load({
       [data-ui-style-balance-refresh]:hover {
         color: var(--dsw-alias-label-primary);
       }
+
+      /* Cost panel: portaled above its pill through a CSS anchor, so the
+         composer's scrollport cannot clip it and host menus keep their layer.
+         The anchor name and position-anchor are set per instance in JS. */
+      [data-ui-style-cost-panel] {
+        position: fixed;
+        z-index: 1100;
+        box-sizing: border-box;
+        width: max-content;
+        min-width: min(232px, calc(100vw - 24px));
+        max-width: min(420px, calc(100vw - 24px));
+        max-height: min(70dvh, calc(100dvh - 24px));
+        overflow-x: hidden;
+        overflow-y: auto;
+        padding: 10px 12px;
+        border: 0.5px solid var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.3));
+        border-radius: 0;
+        background: var(--dsw-specific-menu, var(--dsw-alias-bg-overlay, Canvas));
+        backdrop-filter: var(--dsw-menu-backdrop-filter, none);
+        box-shadow: var(--dsw-elevation-prominent, var(--dsw-elevation-panel, 0 8px 24px rgba(0, 0, 0, 0.18)));
+        color: var(--dsw-alias-label-primary);
+        font-family: ${MONO_FONT};
+        font-size: 12px;
+        line-height: 18px;
+        text-align: left;
+        font-variant-numeric: tabular-nums;
+      }
+      @supports (position-anchor: --ui-style-anchor) {
+        [data-ui-style-cost-panel] {
+          left: max(12px, anchor(left));
+          bottom: max(12px, calc(100dvh - anchor(top) + 8px));
+          max-height: max(120px, calc(anchor(top) - 24px));
+        }
+      }
+      /* Browsers without anchor positioning still get a usable panel. */
+      @supports not (position-anchor: --ui-style-anchor) {
+        [data-ui-style-cost-panel] {
+          left: 50%;
+          bottom: 50%;
+          transform: translate(-50%, 50%);
+        }
+      }
     `;
 
     /* Cost entry for the composer dock — the row of ambient pills under the
@@ -189,7 +253,10 @@ window.__ModuleLoader__.load({
         'cost.noWallet': 'no wallet',
       },
     };
-    const COST_REFRESH_MS = 60 * 1000;
+    /* Polling cadence until the Host reports the one the row configures. */
+    const DEFAULT_REFRESH_MS = 60 * 1000;
+    /* How long a routed model default is reused before asking the Host again. */
+    const DEFAULT_ROUTE_TTL_MS = 60 * 1000;
     /* The DeepSeek account Remote carries a client identity; the Host forwards
        the version to Platform as x-client-version. */
     const CLIENT_VERSION = '0.0.0-ui-style';
@@ -220,29 +287,6 @@ window.__ModuleLoader__.load({
       whiteSpace: 'nowrap',
     };
 
-    /* Panel floats above the pill, inside the dock's own flow: no portal and
-       no host layout assumptions. */
-    const PANEL_STYLE = {
-      position: 'absolute',
-      bottom: 'calc(100% + 8px)',
-      left: '50%',
-      transform: 'translateX(-50%)',
-      zIndex: 40,
-      boxSizing: 'border-box',
-      width: 'max-content',
-      minWidth: '232px',
-      maxWidth: 'calc(100vw - 48px)',
-      padding: '10px 12px',
-      border: '0.5px solid var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.3))',
-      borderRadius: 'var(--dsw-radius-md, 8px)',
-      background: 'var(--dsw-alias-bg-overlay, Canvas)',
-      boxShadow: 'var(--dsw-elevation-panel, 0 8px 24px rgba(0, 0, 0, 0.18))',
-      color: 'var(--dsw-alias-label-primary)',
-      fontSize: '12px',
-      lineHeight: '18px',
-      textAlign: 'left',
-      fontVariantNumeric: 'tabular-nums',
-    };
     const PANEL_LABEL_STYLE = { color: 'var(--dsw-alias-label-tertiary, #8a8f98)' };
     /* One hairline weight for every panel rule, so header and footer match. */
     const HAIRLINE = '0.5px solid var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.3))';
@@ -319,12 +363,21 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Providers whose reader needs a service this profile may omit. A missing
+     * service hides that provider's pill instead of failing it at every read.
+     */
+    const PROVIDER_REQUIREMENTS = {
+      'deepseek-account': (ctx) => ctx.remote !== undefined && ctx.remote.account !== undefined,
+    };
+
+    /**
      * Provider cost readers. Each one receives the Client context and answers
      * `(tr) => Promise<CostView>`, where a CostView is
-     * `{ phase, summary?, rows?, link?, reason?, updatedAt? }`: `summary` is
-     * the compact pill text, `rows` are `[label, value]` panel entries, and
-     * `link` is `{ label, href }` for the provider's billing page. A new
-     * subscription adds one entry and nothing else.
+     * `{ phase, summary?, rows?, link?, reason?, updatedAt?, refreshMs? }`:
+     * `summary` is the compact pill text, `rows` are `[label, value]` panel
+     * entries, `link` is `{ label, href }` for the provider's billing page,
+     * and `refreshMs` replaces the default polling cadence. A new subscription
+     * adds one entry to both tables and nothing else.
      */
     const PROVIDER_COST_READERS = {
       'deepseek-account': (ctx) => async (tr) => {
@@ -385,18 +438,27 @@ window.__ModuleLoader__.load({
           const message = error && error.message ? error.message : String(error);
           return { phase: 'failed', reason: `thrown:${String(message).slice(0, 120)}`, updatedAt: now() };
         }
-        const link = BILLING_LINKS['opencode-go']
-          ? { label: tr('cost.billing'), href: BILLING_LINKS['opencode-go'] }
+        const source = answer !== null && typeof answer === 'object' ? answer : {};
+        /* The Host reports the configured billing page and cadence beside the
+           quota; the bundled values answer a Host that predates them. */
+        const billing = typeof source.billingUrl === 'string' && source.billingUrl !== ''
+          ? source.billingUrl
+          : BILLING_LINKS['opencode-go'];
+        const link = billing === undefined ? undefined : { label: tr('cost.billing'), href: billing };
+        const refreshMs = typeof source.refreshSeconds === 'number' && source.refreshSeconds > 0
+          ? source.refreshSeconds * 1000
           : undefined;
-        if (answer === null || typeof answer !== 'object' || answer.ok !== true) {
+        const cadence = refreshMs === undefined ? {} : { refreshMs };
+        if (source.ok !== true) {
           return {
             phase: 'failed',
-            reason: answer && typeof answer.error === 'string' ? answer.error : 'usage-failed',
+            reason: typeof source.error === 'string' ? source.error : 'usage-failed',
             link,
             updatedAt: now(),
+            ...cadence,
           };
         }
-        const usage = answer.usage ?? {};
+        const usage = source.usage ?? {};
         const rows = [];
         let monthly = null;
         for (const window of ['rolling', 'weekly', 'monthly']) {
@@ -410,23 +472,35 @@ window.__ModuleLoader__.load({
           ]);
         }
         if (rows.length === 0) {
-          return { phase: 'failed', reason: 'empty-usage', link, updatedAt: now() };
+          return { phase: 'failed', reason: 'empty-usage', link, updatedAt: now(), ...cadence };
         }
         const head = monthly ?? usage.rolling ?? usage.weekly;
         const summary = `${tr('cost.plan.go')} ${tr('cost.used', { percent: Math.round(head.percent) })}`;
-        return { phase: 'ready', summary, rows, link, updatedAt: now() };
+        return { phase: 'ready', summary, rows, link, updatedAt: now(), ...cadence };
       },
     };
 
-    /** Route one cost read to the active provider's registered reader. */
-    function readCost(ctx, provider, tr) {
-      const reader = PROVIDER_COST_READERS[provider];
-      if (reader === undefined) return Promise.resolve({ phase: 'failed', reason: 'unsupported-provider' });
-      return Promise.resolve(reader(ctx)(tr));
+    /** Whether the mounted profile can read one provider's cost at all. */
+    function canReadProvider(ctx, provider) {
+      if (!Object.prototype.hasOwnProperty.call(PROVIDER_COST_READERS, provider)) return false;
+      const requirement = PROVIDER_REQUIREMENTS[provider];
+      return requirement === undefined || requirement(ctx) === true;
     }
 
-    /** Provider cost detail opened by the dock pill. */
-    function CostPanel({ state, tr, provider, onRefresh }) {
+    /** Route one cost read to the active provider's registered reader. */
+    function readCost(ctx, provider, tr) {
+      if (!canReadProvider(ctx, provider)) {
+        return Promise.resolve({ phase: 'failed', reason: 'unsupported-provider' });
+      }
+      return Promise.resolve(PROVIDER_COST_READERS[provider](ctx)(tr));
+    }
+
+    /**
+     * Provider cost detail opened by the dock pill. The host passes the anchor
+     * name the trigger registered, so the panel follows the pill through CSS
+     * anchor positioning instead of measuring a rectangle in JavaScript.
+     */
+    function CostPanel({ state, tr, provider, onRefresh, anchor, panelRef }) {
       const rows = Array.isArray(state.rows) ? state.rows : [];
       const updated = state.updatedAt ? new Date(state.updatedAt).toLocaleTimeString() : null;
       /* Rows that carry a reset instant get a three-column table: the header
@@ -478,7 +552,10 @@ window.__ModuleLoader__.load({
       return React.createElement(
         'div',
         {
-          style: PANEL_STYLE,
+          ref: (node) => {
+            panelRef.current = node;
+            if (node !== null) node.style.setProperty('position-anchor', anchor);
+          },
           role: 'dialog',
           'aria-label': tr('cost.title'),
           'data-ui-style-cost-panel': true,
@@ -570,53 +647,88 @@ window.__ModuleLoader__.load({
     }
 
     /** Composer dock entry: the pill, its panel, and the shared read path. */
-    function BalancePill({ readProviderCost, useProjection, t }) {
+    function BalancePill({ readProviderCost, canReadProvider, readDefaultProvider, useProjection, t }) {
       const [state, setState] = React.useState({ phase: 'loading' });
       const [open, setOpen] = React.useState(false);
+      const [fallbackProvider, setFallbackProvider] = React.useState(null);
+      const [refreshMs, setRefreshMs] = React.useState(DEFAULT_REFRESH_MS);
       const root = React.useRef(null);
+      const panel = React.useRef(null);
+      const trigger = React.useRef(null);
       const selection = useProjection('modelSelection');
-      const pick = selection ? (selection.next ?? selection.lastUsed) : null;
-      const provider = pick ? pick.provider : null;
-      const supported =
-        provider !== null && Object.prototype.hasOwnProperty.call(PROVIDER_COST_READERS, provider);
+      /* `next` is the pending selection, so the pill follows a switch before
+         the first request records it. */
+      const recorded = selection === undefined || selection === null
+        ? null
+        : selection.next ?? selection.lastUsed;
+      const provider = recorded === null ? fallbackProvider : recorded.provider;
+      const supported = typeof provider === 'string'
+        && typeof canReadProvider === 'function'
+        && canReadProvider(provider) === true;
       const tr = typeof t === 'function' ? t : (key) => COST_DICTS.zh[key] ?? key;
+      /* The slot face may recreate its callbacks on every render; the effect
+         reads the newest one through a ref so it never restarts a read. */
+      const trRef = React.useRef(tr);
+      const readRef = React.useRef(readProviderCost);
+      trRef.current = tr;
+      readRef.current = readProviderCost;
+      const anchor = `--dsh-ui-cost-${React.useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+      const needsDefault = recorded === null;
 
-      const read = React.useCallback(() => {
-        if (!supported) return;
-        Promise.resolve(readProviderCost(provider, tr)).then(
-          (next) => setState(next),
-          (error) =>
-            setState({
-              phase: 'failed',
-              reason: String((error && error.message) || error).slice(0, 120),
-              updatedAt: Date.now(),
-            }),
+      /* Settle one read into the pill state; a provider-supplied cadence
+         replaces the default polling interval. */
+      const settle = React.useCallback((next) => {
+        if (next === null || typeof next !== 'object') return;
+        setState(next);
+        if (typeof next.refreshMs === 'number' && next.refreshMs > 0) setRefreshMs(next.refreshMs);
+      }, []);
+      const fail = React.useCallback((error) => {
+        setState({
+          phase: 'failed',
+          reason: String((error && error.message) || error).slice(0, 120),
+          updatedAt: Date.now(),
+        });
+      }, []);
+
+      /* A Session records no selection before its first request. Ask the Host
+         for the routed default so a fresh Session still shows the pill. */
+      React.useEffect(() => {
+        if (!needsDefault) {
+          setFallbackProvider(null);
+          return undefined;
+        }
+        if (typeof readDefaultProvider !== 'function') return undefined;
+        let alive = true;
+        Promise.resolve(readDefaultProvider()).then(
+          (next) => {
+            if (alive) setFallbackProvider(typeof next === 'string' ? next : null);
+          },
+          () => {
+            if (alive) setFallbackProvider(null);
+          },
         );
-      }, [readProviderCost, provider, supported, tr]);
+        return () => {
+          alive = false;
+        };
+      }, [needsDefault, readDefaultProvider]);
 
       React.useEffect(() => {
         if (!supported) return undefined;
         let alive = true;
         const load = () => {
-          Promise.resolve(readProviderCost(provider, tr)).then(
+          Promise.resolve(readRef.current(provider, trRef.current)).then(
             (next) => {
-              if (alive) setState(next);
+              if (alive) settle(next);
             },
             (error) => {
-              if (alive) {
-                setState({
-                  phase: 'failed',
-                  reason: String((error && error.message) || error).slice(0, 120),
-                  updatedAt: Date.now(),
-                });
-              }
+              if (alive) fail(error);
             },
           );
         };
         load();
         /* Cost moves only when the user spends or tops up: refresh on the
            clock, on return to the tab, and whenever the model route changes. */
-        const timer = window.setInterval(load, COST_REFRESH_MS);
+        const timer = window.setInterval(load, refreshMs);
         const onFocus = () => load();
         window.addEventListener('focus', onFocus);
         return () => {
@@ -624,26 +736,37 @@ window.__ModuleLoader__.load({
           window.clearInterval(timer);
           window.removeEventListener('focus', onFocus);
         };
-      }, [readProviderCost, provider, supported, tr]);
+      }, [provider, supported, refreshMs, settle, fail]);
 
       React.useEffect(() => {
         if (!open) return undefined;
+        const inside = (node) => (root.current !== null && root.current.contains(node))
+          || (panel.current !== null && panel.current.contains(node));
         const onKey = (event) => {
-          if (event.key === 'Escape') setOpen(false);
+          if (event.key !== 'Escape') return;
+          setOpen(false);
+          if (trigger.current !== null) trigger.current.focus();
         };
-        const onPointer = (event) => {
-          if (root.current !== null && !root.current.contains(event.target)) setOpen(false);
+        const onDismiss = (event) => {
+          if (!inside(event.target)) setOpen(false);
         };
-        window.addEventListener('keydown', onKey);
-        window.addEventListener('pointerdown', onPointer, true);
+        document.addEventListener('keydown', onKey);
+        /* The panel is portaled outside the pill, so both events count as
+           inside only when the target sits in either element. */
+        document.addEventListener('pointerdown', onDismiss, true);
+        document.addEventListener('click', onDismiss, true);
         return () => {
-          window.removeEventListener('keydown', onKey);
-          window.removeEventListener('pointerdown', onPointer, true);
+          document.removeEventListener('keydown', onKey);
+          document.removeEventListener('pointerdown', onDismiss, true);
+          document.removeEventListener('click', onDismiss, true);
         };
       }, [open]);
 
       if (!supported) return null;
 
+      const read = () => {
+        Promise.resolve(readRef.current(provider, trRef.current)).then(settle, fail);
+      };
       const text =
         typeof state.summary === 'string' && state.summary !== ''
           ? state.summary
@@ -651,12 +774,30 @@ window.__ModuleLoader__.load({
             ? tr('cost.loading')
             : tr('cost.unavailable');
 
+      const overlay = open
+        ? React.createElement(CostPanel, {
+            state,
+            tr,
+            provider,
+            onRefresh: read,
+            anchor,
+            panelRef: panel,
+          })
+        : null;
+
       return React.createElement(
         'span',
-        { ref: root, style: { position: 'relative', display: 'inline-flex' } },
+        {
+          ref: (node) => {
+            root.current = node;
+            if (node !== null) node.style.setProperty('anchor-name', anchor);
+          },
+          style: { display: 'inline-flex' },
+        },
         React.createElement(
           'button',
           {
+            ref: trigger,
             type: 'button',
             style: PILL_STYLE,
             title: state.reason ? `${text} · ${state.reason}` : `${text} · ${tr('cost.open')}`,
@@ -676,9 +817,7 @@ window.__ModuleLoader__.load({
             text,
           ),
         ),
-        open
-          ? React.createElement(CostPanel, { state, tr, provider, onRefresh: read })
-          : null,
+        overlay !== null && createPortal !== null ? createPortal(overlay, document.body) : overlay,
       );
     }
 
@@ -750,14 +889,46 @@ window.__ModuleLoader__.load({
 
         /* Composer dock: one cost pill beside the shipped activity and usage
            pills. It reads the active model provider's cost reader, so the same
-           pill serves a wallet provider and a subscription provider. */
-        ctx.inject(['slots', 'locale', 'remote', 'remote.account'], (ctx) => {
+           pill serves a wallet provider and a subscription provider. The
+           account service is optional here: only its own reader needs it. */
+        ctx.inject(['slots', 'locale', 'remote'], (ctx) => {
           for (const [locale, dict] of Object.entries(COST_DICTS)) {
             ctx.effect(
               () => ctx.locale.register(COST_NS, locale, dict),
               `ui-style: cost dictionary ${locale}`,
             );
           }
+
+          /* A session that has not sent a request records no selection, so the
+             pill asks the Host for the routed default and caches the answer. */
+          const defaultRoute = { at: 0, provider: null };
+          const readDefaultProvider = () => {
+            const now = Date.now();
+            if (defaultRoute.at !== 0 && now - defaultRoute.at < DEFAULT_ROUTE_TTL_MS) {
+              return Promise.resolve(defaultRoute.provider);
+            }
+            const session = ctx.remote === undefined ? undefined : ctx.remote.session;
+            if (session === undefined || typeof session.modelCatalog !== 'function') {
+              return Promise.resolve(null);
+            }
+            defaultRoute.at = now;
+            return Promise.resolve(session.modelCatalog()).then(
+              (response) => {
+                const value = response !== null && response !== undefined && response.ok === true
+                  ? response.value
+                  : undefined;
+                const grid = value !== null && value !== undefined ? value.default : undefined;
+                const provider = grid !== null && grid !== undefined && typeof grid.provider === 'string'
+                  ? grid.provider
+                  : null;
+                defaultRoute.at = Date.now();
+                defaultRoute.provider = provider;
+                return provider;
+              },
+              () => null,
+            );
+          };
+
           ctx.slots.inject('conversation.composer.dock', () =>
             ctx.slots.register(
               {
@@ -765,7 +936,11 @@ window.__ModuleLoader__.load({
                 id: 'balance',
                 order: 2,
                 locale: COST_NS,
-                inject: () => ({ readProviderCost: (provider, tr) => readCost(ctx, provider, tr) }),
+                inject: () => ({
+                  readProviderCost: (provider, tr) => readCost(ctx, provider, tr),
+                  canReadProvider: (provider) => canReadProvider(ctx, provider),
+                  readDefaultProvider,
+                }),
               },
               BalanceEntry,
             ),

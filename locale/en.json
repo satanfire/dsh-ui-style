@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Dracula UI and cost pill",
+    "description": "Recolors the conversation in Dracula (Alucard in the light scheme) with a monospace, square layout, and adds a cost pill to the composer dock. The pill shows the active provider's wallet balance or subscription quota, and its panel lists each window's usage, the next reset, a refresh action, and the provider's billing page. The DeepSeek account balance is read in the page; the OpenCode Go quota is read by the Host with the stored OPENCODE_GO_API_KEY, so the key never reaches the browser. A provider without a reader shows no pill. Turning the plugin off restores the shipped theme and removes the pill."
+  }
+}

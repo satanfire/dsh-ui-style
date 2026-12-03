@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.1.0 — 2026-12-03
+
+适配 DSH 0.2.2-rc.5，修掉与新版功能冲突的地方，并补上插件页元数据与配置。
+
+- 正文宽度不再写死：跟随宽度拖拽条发布的 `--dsh-chat-user-width`，没拖时仍是满宽；输入框卡片按正文宽度 +32px 自适应。
+- 新会话没发过消息时不显示胶囊的问题：`modelSelection` 投影为空时，改用宿主 `modelCatalog()` 的路由默认服务商兜底。
+- `remote.account` 不再作为整个胶囊的硬依赖：只有 DeepSeek 账号读取器需要它，缺账号服务的组合里 OpenCode Go 胶囊照常工作。
+- 费用面板改为挂载到 `document.body` 并用 CSS 锚点（`anchor-name` / `position-anchor`）定位在胶囊上方，层级 1100；不再被子滚动区裁剪，也不占用对话区堆叠上下文。不支持锚点的浏览器回退为窗口居中。
+- 面板关闭逻辑补齐：Escape、面板外 pointerdown 或 click 都关闭；Escape 后焦点回到胶囊按钮。
+- 轮询间隔可由配置决定，宿主随响应下发 `refreshSeconds`；读取回调的依赖改为 ref，避免插槽重建时重复请求。
+- 新增 `Config`（Standard Schema）：`usageUrl`、`credentialRef`、`billingUrl`、`requestTimeoutMs`、`cacheSeconds`、`refreshSeconds`；宿主缓存改为按激活实例持有，改配置即失效。
+- 主题字体不再对每个元素 `!important`：等宽字体经继承和 `--dsw-font-family` 下发，代码块保留用户选择的代码字体。
+- 插件页元数据：新增 `locale/en.json`、`locale/zh.json` 的 `meta.title` / `meta.description`，以及 `icon.svg`、`./locale/*.json` 与 `./icon` 导出。
+- 版本声明对齐运行时：`engines.dsh >= 0.2.2-rc.5`、`engines.node >= 24.9.0`、peer 同步。
+
 ## 1.0.4 — 2026-10-24
 
 - 修复会话里有序/无序列表序号溢出正文列的问题：等宽字体让序号更宽，原来 18px 的缩进不够；缩进改为 2.2em（嵌套列表 1.8em），序号回到正文列内。
