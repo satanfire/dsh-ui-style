@@ -7,6 +7,7 @@
 ### 1. Dracula 主题
 
 - 深色用 Dracula、浅色用官方浅色变体 Alucard，通过 `theme.overrideTokens` 注册，跟随系统主题切换。
+- 对话区、左右侧栏、右侧面板都读同一组主题 token，深浅色分别取 `{ light, dark }` 里的值，不写死颜色。
 - 作用域是对话区（`[data-conversation-scroll]`）与输入框卡片宽度；按对话行的 `data-chat-flow-kind`（用户 / 工具调用 / 助手回复等）分别上色。
 - 左侧边栏跟随对话区底色；macOS 桌面原本是半透明侧栏，这里改成同色实底。
 - 右侧边栏（文件 / 浏览器 / 终端等面板）在面板内重绑 `--dsw-alias-bg-base`，与对话区同色，其他页面不受影响。

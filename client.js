@@ -62,7 +62,7 @@ window.__ModuleLoader__.load({
         /* The width handles publish --dsh-chat-user-width on the conversation
            body; follow a dragged width instead of always going full-bleed. */
         --dsh-chat-content-width: var(--dsh-chat-user-width, calc(100% - 24px));
-        background: var(--dsh-ui-bg, #282a36);
+        background: var(--dsh-ui-bg);
       }
       [data-conversation-scroll] * {
         border-radius: 0 !important;
@@ -85,8 +85,8 @@ window.__ModuleLoader__.load({
          --dsw-alias-bg-base, so rebinding that surface inside the panel
          colors the column without touching the rest of the app. */
       [data-sidebar-right-panel] {
-        background: var(--dsh-ui-bg, #282a36);
-        --dsw-alias-bg-base: var(--dsh-ui-bg, #282a36);
+        background: var(--dsh-ui-bg);
+        --dsw-alias-bg-base: var(--dsh-ui-bg);
       }
 
       /* User prompt: terminal-input echo — purple-tinted flat block,
