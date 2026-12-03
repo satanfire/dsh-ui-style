@@ -81,6 +81,14 @@ window.__ModuleLoader__.load({
         );
       }
 
+      /* Right sidebar: its panes (files, browser, terminal) paint
+         --dsw-alias-bg-base, so rebinding that surface inside the panel
+         colors the column without touching the rest of the app. */
+      [data-sidebar-right-panel] {
+        background: var(--dsh-ui-bg, #282a36);
+        --dsw-alias-bg-base: var(--dsh-ui-bg, #282a36);
+      }
+
       /* User prompt: terminal-input echo — purple-tinted flat block,
          purple text, stretched across the row. */
       [data-conversation-scroll] :is([data-chat-flow-kind="user"], [data-chat-flow-kind="steering"]) {
