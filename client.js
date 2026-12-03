@@ -34,6 +34,14 @@ window.__ModuleLoader__.load({
         light: 'rgba(100, 74, 201, 0.10)',
         dark: 'rgba(189, 147, 249, 0.12)',
       },
+      /* Left column: follow the transcript background instead of the shipped
+         sidebar tint, so both sides of the window read as one surface. On
+         Desktop the darwin tint and its wash gradient carry the sidebar over
+         window vibrancy, so they flatten to the same color here. */
+      '--dsw-specific-sidebar-fill': { light: '#f8f8f2', dark: '#282a36' },
+      '--dsw-specific-sidebar-tint': { light: '#f8f8f2', dark: '#282a36' },
+      '--dsw-specific-sidebar-wash-top': { light: 'transparent', dark: 'transparent' },
+      '--dsw-specific-sidebar-wash-bottom': { light: 'transparent', dark: 'transparent' },
     };
 
     /* Scoped to the transcript ([data-conversation-scroll]) plus one width
@@ -161,7 +169,9 @@ window.__ModuleLoader__.load({
 
       /* Cost panel: portaled above its pill through a CSS anchor, so the
          composer's scrollport cannot clip it and host menus keep their layer.
-         The anchor name and position-anchor are set per instance in JS. */
+         The anchor name and position-anchor are set per instance in JS. The
+         centered placement is the fallback for a browser without anchor
+         positioning, and also what an unresolved anchor degrades to. */
       [data-ui-style-cost-panel] {
         position: fixed;
         z-index: 1100;
@@ -172,6 +182,9 @@ window.__ModuleLoader__.load({
         max-height: min(70dvh, calc(100dvh - 24px));
         overflow-x: hidden;
         overflow-y: auto;
+        left: 50%;
+        bottom: 50%;
+        transform: translate(-50%, 50%);
         padding: 10px 12px;
         border: 0.5px solid var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.3));
         border-radius: 0;
@@ -187,17 +200,11 @@ window.__ModuleLoader__.load({
       }
       @supports (position-anchor: --ui-style-anchor) {
         [data-ui-style-cost-panel] {
+          /* Inside a bottom offset, anchor(top) already measures from the
+             viewport bottom, so adding the 8px gap is all the panel needs. */
           left: max(12px, anchor(left));
-          bottom: max(12px, calc(100dvh - anchor(top) + 8px));
-          max-height: max(120px, calc(anchor(top) - 24px));
-        }
-      }
-      /* Browsers without anchor positioning still get a usable panel. */
-      @supports not (position-anchor: --ui-style-anchor) {
-        [data-ui-style-cost-panel] {
-          left: 50%;
-          bottom: 50%;
-          transform: translate(-50%, 50%);
+          bottom: max(12px, calc(anchor(top) + 8px));
+          transform: none;
         }
       }
     `;
