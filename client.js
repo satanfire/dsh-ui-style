@@ -34,14 +34,6 @@ window.__ModuleLoader__.load({
         light: 'rgba(100, 74, 201, 0.10)',
         dark: 'rgba(189, 147, 249, 0.12)',
       },
-      /* Left column: follow the transcript background instead of the shipped
-         sidebar tint, so both sides of the window read as one surface. On
-         Desktop the darwin tint and its wash gradient carry the sidebar over
-         window vibrancy, so they flatten to the same color here. */
-      '--dsw-specific-sidebar-fill': { light: '#f8f8f2', dark: '#282a36' },
-      '--dsw-specific-sidebar-tint': { light: '#f8f8f2', dark: '#282a36' },
-      '--dsw-specific-sidebar-wash-top': { light: 'transparent', dark: 'transparent' },
-      '--dsw-specific-sidebar-wash-bottom': { light: 'transparent', dark: 'transparent' },
     };
 
     /* Scoped to the transcript ([data-conversation-scroll]) plus one width
@@ -79,14 +71,6 @@ window.__ModuleLoader__.load({
           calc(var(--dsh-chat-content-width) + 32px),
           calc(100% - 16px)
         );
-      }
-
-      /* Right sidebar: its panes (files, browser, terminal) paint
-         --dsw-alias-bg-base, so rebinding that surface inside the panel
-         colors the column without touching the rest of the app. */
-      [data-sidebar-right-panel] {
-        background: var(--dsh-ui-bg);
-        --dsw-alias-bg-base: var(--dsh-ui-bg);
       }
 
       /* User prompt: terminal-input echo — purple-tinted flat block,
