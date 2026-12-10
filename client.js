@@ -129,6 +129,11 @@ window.__ModuleLoader__.load({
         font: inherit;
         font-variant-numeric: tabular-nums;
       }
+      /* The crashed mark waits for its retry; the warning tone tells it apart
+         from a pill that simply has nothing to show. */
+      [data-ui-style-balance="crashed"] {
+        color: var(--dsh-ui-orange, #ffb86c);
+      }
       [data-ui-style-balance-button]:hover,
       [data-ui-style-balance-button][aria-expanded="true"] {
         background: var(--dsw-alias-interactive-bg-hover);
@@ -228,6 +233,8 @@ window.__ModuleLoader__.load({
         'cost.billing': '用量与账单',
         'cost.signedOut': '未登录',
         'cost.noWallet': '无钱包',
+        'cost.crashed': '费用 !',
+        'cost.crashedHint': '费用胶囊异常，点击重试',
       },
       en: {
         'cost.loading': 'Cost …',
@@ -250,12 +257,20 @@ window.__ModuleLoader__.load({
         'cost.billing': 'Usage and billing',
         'cost.signedOut': 'signed out',
         'cost.noWallet': 'no wallet',
+        'cost.crashed': 'Cost !',
+        'cost.crashedHint': 'Cost pill failed. Click to retry.',
       },
     };
     /* Polling cadence until the Host reports the one the row configures. */
     const DEFAULT_REFRESH_MS = 60 * 1000;
     /* How long a routed model default is reused before asking the Host again. */
     const DEFAULT_ROUTE_TTL_MS = 60 * 1000;
+    /* A crashed pill remounts itself, so one bad render cannot latch the mark
+       until the next session switch. The delay doubles, then holds at 60s. */
+    const CRASH_RETRY_MS = 5 * 1000;
+    const CRASH_RETRY_MAX_MS = 60 * 1000;
+    /* A remount that survives this long clears the widening delay. */
+    const CRASH_STABLE_MS = 60 * 1000;
     /* The DeepSeek account Remote carries a client identity; the Host forwards
        the version to Platform as x-client-version. */
     const CLIENT_VERSION = '0.0.0-ui-style';
@@ -500,7 +515,9 @@ window.__ModuleLoader__.load({
      * anchor positioning instead of measuring a rectangle in JavaScript.
      */
     function CostPanel({ state, tr, provider, onRefresh, anchor, panelRef }) {
-      const rows = Array.isArray(state.rows) ? state.rows : [];
+      /* A malformed row must not crash the panel render. */
+      const rows = (Array.isArray(state.rows) ? state.rows : [])
+        .filter((row) => Array.isArray(row));
       const updated = state.updatedAt ? new Date(state.updatedAt).toLocaleTimeString() : null;
       /* Rows that carry a reset instant get a three-column table: the header
          labels the numbers once, so each row stays one line of data. */
@@ -711,11 +728,22 @@ window.__ModuleLoader__.load({
         };
       }, [needsDefault, readDefaultProvider]);
 
+      /* One promise for every read. A reader that throws before its promise
+         would otherwise crash the pill and stop the polling; this keeps the
+         fault inside the state machine. */
+      const run = React.useCallback(() => {
+        try {
+          return Promise.resolve(readRef.current(provider, trRef.current));
+        } catch (error) {
+          return Promise.reject(error);
+        }
+      }, [provider]);
+
       React.useEffect(() => {
         if (!supported) return undefined;
         let alive = true;
         const load = () => {
-          Promise.resolve(readRef.current(provider, trRef.current)).then(
+          run().then(
             (next) => {
               if (alive) settle(next);
             },
@@ -735,7 +763,7 @@ window.__ModuleLoader__.load({
           window.clearInterval(timer);
           window.removeEventListener('focus', onFocus);
         };
-      }, [provider, supported, refreshMs, settle, fail]);
+      }, [provider, supported, refreshMs, run, settle, fail]);
 
       React.useEffect(() => {
         if (!open) return undefined;
@@ -764,7 +792,7 @@ window.__ModuleLoader__.load({
       if (!supported) return null;
 
       const read = () => {
-        Promise.resolve(readRef.current(provider, trRef.current)).then(settle, fail);
+        run().then(settle, fail);
       };
       const text =
         typeof state.summary === 'string' && state.summary !== ''
@@ -839,36 +867,92 @@ window.__ModuleLoader__.load({
     }
 
     /* Contain one cost-pill crash so the composer dock keeps rendering its
-       shipped entries; the mark reports the failure instead of hiding it. */
+       shipped entries; the mark reports the failure instead of hiding it. The
+       child remounts on a widening delay, so a transient fault heals itself
+       and the polling effect starts again. */
+    function crashRetryDelay(attempt) {
+      const step = Number.isFinite(attempt) && attempt > 0 ? Math.min(attempt, 8) : 0;
+      return Math.min(CRASH_RETRY_MS * 2 ** step, CRASH_RETRY_MAX_MS);
+    }
+
     class BalanceBoundary extends React.Component {
       constructor(props) {
         super(props);
-        this.state = { failed: false };
+        this.state = { failed: false, attempt: 0, reason: '' };
+        this.retryTimer = null;
+        this.stableTimer = null;
+        this.reset = this.reset.bind(this);
       }
 
-      static getDerivedStateFromError() {
-        return { failed: true };
+      static getDerivedStateFromError(error) {
+        const message = error && error.message ? error.message : String(error);
+        return { failed: true, reason: String(message).slice(0, 120) };
       }
 
       componentDidCatch(error) {
         console.error('[ui-style] cost pill crashed:', error);
+        this.clearTimers();
+        this.retryTimer = window.setTimeout(this.reset, crashRetryDelay(this.state.attempt));
+      }
+
+      componentDidUpdate(previous) {
+        /* A remount that survives the stable window restores the fast retry,
+           so the next crash does not inherit an old delay. */
+        if (previous.failed && !this.state.failed && this.state.attempt > 0) {
+          this.stableTimer = window.setTimeout(() => {
+            this.stableTimer = null;
+            this.setState({ attempt: 0 });
+          }, CRASH_STABLE_MS);
+        }
+      }
+
+      componentWillUnmount() {
+        this.clearTimers();
+      }
+
+      clearTimers() {
+        if (this.retryTimer !== null) window.clearTimeout(this.retryTimer);
+        if (this.stableTimer !== null) window.clearTimeout(this.stableTimer);
+        this.retryTimer = null;
+        this.stableTimer = null;
+      }
+
+      /* Manual and timed retries share one path: drop the mark and let the
+         child mount again. */
+      reset() {
+        this.clearTimers();
+        this.setState((state) => ({ failed: false, attempt: state.attempt + 1 }));
       }
 
       render() {
-        if (this.state.failed) {
-          return React.createElement(
-            'span',
-            { style: PILL_STYLE, 'data-ui-style-balance': 'crashed' },
-            '费用 !',
-          );
-        }
-        return this.props.children;
+        if (!this.state.failed) return this.props.children;
+        const tr = typeof this.props.t === 'function'
+          ? this.props.t
+          : (key) => COST_DICTS.zh[key] ?? key;
+        return React.createElement(
+          'button',
+          {
+            type: 'button',
+            style: PILL_STYLE,
+            title: this.state.reason === ''
+              ? tr('cost.crashedHint')
+              : `${tr('cost.crashedHint')} · ${this.state.reason}`,
+            'data-ui-style-balance': 'crashed',
+            'data-ui-style-balance-button': true,
+            onClick: this.reset,
+          },
+          tr('cost.crashed'),
+        );
       }
     }
 
     /** Registered entry: the pill under its own error boundary. */
     function BalanceEntry(props) {
-      return React.createElement(BalanceBoundary, null, React.createElement(BalancePill, props));
+      return React.createElement(
+        BalanceBoundary,
+        { t: props.t },
+        React.createElement(BalancePill, props),
+      );
     }
 
     return {
