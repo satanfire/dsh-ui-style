@@ -938,17 +938,33 @@ window.__ModuleLoader__.load({
           /* A session that has not sent a request records no selection, so the
              pill asks the Host for the routed default and caches the answer. */
           const defaultRoute = { at: 0, provider: null };
+          /* DSH 0.3 moved the catalog to the models namespace; older hosts
+             kept it on the session remote. Read whichever one exists. */
+          const readCatalog = () => {
+            const remote = ctx.remote;
+            try {
+              if (remote !== undefined && remote.models !== undefined
+                && typeof remote.models.catalog === 'function') {
+                return remote.models.catalog();
+              }
+              if (remote !== undefined && remote.session !== undefined
+                && typeof remote.session.modelCatalog === 'function') {
+                return remote.session.modelCatalog();
+              }
+            } catch {
+              return undefined;
+            }
+            return undefined;
+          };
           const readDefaultProvider = () => {
             const now = Date.now();
             if (defaultRoute.at !== 0 && now - defaultRoute.at < DEFAULT_ROUTE_TTL_MS) {
               return Promise.resolve(defaultRoute.provider);
             }
-            const session = ctx.remote === undefined ? undefined : ctx.remote.session;
-            if (session === undefined || typeof session.modelCatalog !== 'function') {
-              return Promise.resolve(null);
-            }
+            const pending = readCatalog();
+            if (pending === undefined) return Promise.resolve(null);
             defaultRoute.at = now;
-            return Promise.resolve(session.modelCatalog()).then(
+            return Promise.resolve(pending).then(
               (response) => {
                 const value = response !== null && response !== undefined && response.ok === true
                   ? response.value

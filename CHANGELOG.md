@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.1 — 2026-12-13
+
+- 新会话的默认服务商改读 `ctx.remote.models.catalog()`：DSH 0.3 把模型目录从 session 命名空间移到这里，旧宿主的 `session.modelCatalog()` 仍保留为回退。没发过消息的新会话也能显示费用胶囊。
+
 ## 1.2.0 — 2026-12-13
 
 - 适配 DSH 0.3.0-rc.1 的宽度系统：删除 `--dsh-chat-content-width` 与输入框卡片宽度的覆盖，正文和输入框改由宿主自带的列宽、拖拽条和 `--dsh-chat-content-width-resolved` 管理，不再与宽度手柄错位。
