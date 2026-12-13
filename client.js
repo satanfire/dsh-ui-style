@@ -39,8 +39,18 @@ window.__ModuleLoader__.load({
        ...). Colors are forced with !important because markdown nodes set
        their own color and would win over row-level inheritance. */
     const CSS = `
+      /* The transcript paints one centered band, as wide as the composer
+         card, so the column edge matches the input box below it. The card
+         width is the Host's own card cap; a Host without it falls back to the
+         text width and then to the full scrollport. */
       [data-conversation-scroll] {
-        background: var(--dsh-ui-bg);
+        background-image: linear-gradient(var(--dsh-ui-bg), var(--dsh-ui-bg));
+        background-repeat: no-repeat;
+        background-position: center top;
+        background-size: min(
+          var(--dsh-composer-card-max-width, var(--dsh-chat-content-width, 100%)),
+          100%
+        ) 100%;
       }
 
       /* User prompt: purple-tinted bubble and purple ink. */
