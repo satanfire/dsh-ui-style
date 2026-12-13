@@ -13,9 +13,6 @@ window.__ModuleLoader__.load({
         return null;
       }
     })();
-    const MONO_FONT =
-      'ui-monospace, "SF Mono", Menlo, Consolas, "Cascadia Mono", "Source Code Pro", monospace';
-
     /* Dracula palette (draculatheme.com), with the official light variant
        Alucard for the light scheme. Registered through theme.overrideTokens
        so the theme service resolves the value for the active scheme; every
@@ -36,52 +33,19 @@ window.__ModuleLoader__.load({
       },
     };
 
-    /* Scoped to the transcript ([data-conversation-scroll]) plus one width
-       override on the composer card. Rows carry [data-chat-flow-kind]
-       (user / steering / assistant-step / tool-call / ...). Colors are
-       forced with !important because markdown nodes set their own color
-       and would win over row-level inheritance.
-
-       The mono face reaches the subtree by inheritance and through
-       --dsw-font-family, so code surfaces that read the code-font token keep
-       the font chosen in Settings; only corners are swept, because the flat
-       look is the point of the theme. */
+    /* Color-only theme. The transcript keeps the shipped typography, corners
+       and width: DSH owns those, and the plugin only repaints. Rows carry
+       [data-chat-flow-kind] (user / steering / assistant-step / tool-call /
+       ...). Colors are forced with !important because markdown nodes set
+       their own color and would win over row-level inheritance. */
     const CSS = `
       [data-conversation-scroll] {
-        font-family: ${MONO_FONT};
-        --dsw-font-family: ${MONO_FONT};
-        letter-spacing: 0.01em;
-        /* The width handles publish --dsh-chat-user-width on the conversation
-           body; follow a dragged width instead of always going full-bleed. */
-        --dsh-chat-content-width: var(--dsh-chat-user-width, calc(100% - 24px));
         background: var(--dsh-ui-bg);
       }
-      [data-conversation-scroll] * {
-        border-radius: 0 !important;
-      }
 
-      /* Composer: full-bleed like the transcript. Override the derived
-         layout variables on the composer seat so the card and its docks
-         (stats row included) widen together — widening the card element
-         alone dislodges the surrounding docks. A dragged width wins over the
-         full-bleed default, and the card stays 32px wider than the text. */
-      [data-composer-seat] {
-        --dsh-chat-content-width: var(--dsh-chat-user-width, calc(100% - 48px));
-        --dsh-composer-card-max-width: min(
-          calc(var(--dsh-chat-content-width) + 32px),
-          calc(100% - 16px)
-        );
-      }
-
-      /* User prompt: terminal-input echo — purple-tinted flat block,
-         purple text, stretched across the row. */
+      /* User prompt: purple-tinted bubble and purple ink. */
       [data-conversation-scroll] :is([data-chat-flow-kind="user"], [data-chat-flow-kind="steering"]) {
         --dsw-specific-bubble: var(--dsh-ui-user-bg, rgba(189, 147, 249, 0.12));
-      }
-      [data-conversation-scroll] :is([data-chat-flow-kind="user"], [data-chat-flow-kind="steering"]) > div {
-        max-width: 100% !important;
-        width: 100%;
-        align-items: stretch !important;
       }
       [data-conversation-scroll] :is([data-chat-flow-kind="user"], [data-chat-flow-kind="steering"]) :is(p, span, li, div, blockquote) {
         color: var(--dsh-ui-purple, #bd93f9) !important;
@@ -105,17 +69,7 @@ window.__ModuleLoader__.load({
         color: var(--dsh-ui-green, #50fa7b) !important;
       }
 
-      /* This theme forces a monospace face, so list markers are wider than the
-         shipped 18px indent and spill out of the transcript column. Widen the
-         indent enough for two digits; markers then stay inside the column. */
-      [data-conversation-scroll] :is(ol, ul) {
-        padding-inline-start: 2.2em;
-      }
-      [data-conversation-scroll] :is(ol, ul) :is(ol, ul) {
-        padding-inline-start: 1.8em;
-      }
-
-      /* Tool/process rows: flat and dimmed, like background job lines. */
+      /* Tool/process rows: dimmed, like background job lines. */
       [data-conversation-scroll] :is([data-chat-flow-kind="tool-call"], [data-chat-flow-kind="turn-process"]) {
         --dsw-alias-bg-layer-1: transparent;
       }
@@ -184,12 +138,11 @@ window.__ModuleLoader__.load({
         transform: translate(-50%, 50%);
         padding: 10px 12px;
         border: 0.5px solid var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.3));
-        border-radius: 0;
+        border-radius: var(--dsw-radius-lg, 8px);
         background: var(--dsw-specific-menu, var(--dsw-alias-bg-overlay, Canvas));
         backdrop-filter: var(--dsw-menu-backdrop-filter, none);
         box-shadow: var(--dsw-elevation-prominent, var(--dsw-elevation-panel, 0 8px 24px rgba(0, 0, 0, 0.18)));
         color: var(--dsw-alias-label-primary);
-        font-family: ${MONO_FONT};
         font-size: 12px;
         line-height: 18px;
         text-align: left;
