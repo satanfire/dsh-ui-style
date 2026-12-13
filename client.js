@@ -18,7 +18,6 @@ window.__ModuleLoader__.load({
        so the theme service resolves the value for the active scheme; every
        var() below also carries the dark value as fallback. */
     const TOKENS = {
-      '--dsh-ui-bg': { light: '#f8f8f2', dark: '#282a36' },
       '--dsh-ui-fg': { light: '#1f1f1f', dark: '#f8f8f2' },
       '--dsh-ui-yellow': { light: '#846e15', dark: '#f1fa8c' },
       '--dsh-ui-orange': { light: '#a34d14', dark: '#ffb86c' },
@@ -33,26 +32,13 @@ window.__ModuleLoader__.load({
       },
     };
 
-    /* Color-only theme. The transcript keeps the shipped typography, corners
-       and width: DSH owns those, and the plugin only repaints. Rows carry
-       [data-chat-flow-kind] (user / steering / assistant-step / tool-call /
-       ...). Colors are forced with !important because markdown nodes set
-       their own color and would win over row-level inheritance. */
+    /* Color-only theme. The transcript keeps the shipped background,
+       typography, corners and width: DSH owns those, and the plugin only
+       repaints text and bubbles. Rows carry [data-chat-flow-kind] (user /
+       steering / assistant-step / tool-call / ...). Colors are forced with
+       !important because markdown nodes set their own color and would win
+       over row-level inheritance. */
     const CSS = `
-      /* The transcript paints one centered band, as wide as the composer
-         card, so the column edge matches the input box below it. The card
-         width is the Host's own card cap; a Host without it falls back to the
-         text width and then to the full scrollport. */
-      [data-conversation-scroll] {
-        background-image: linear-gradient(var(--dsh-ui-bg), var(--dsh-ui-bg));
-        background-repeat: no-repeat;
-        background-position: center top;
-        background-size: min(
-          var(--dsh-composer-card-max-width, var(--dsh-chat-content-width, 100%)),
-          100%
-        ) 100%;
-      }
-
       /* User prompt: purple-tinted bubble and purple ink. */
       [data-conversation-scroll] :is([data-chat-flow-kind="user"], [data-chat-flow-kind="steering"]) {
         --dsw-specific-bubble: var(--dsh-ui-user-bg, rgba(189, 147, 249, 0.12));
