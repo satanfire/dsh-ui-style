@@ -326,11 +326,22 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Providers whose reader needs a service this profile may omit. A missing
-     * service hides that provider's pill instead of failing it at every read.
+     * Read an optional remote namespace. `ctx.remote.<name>` throws outside an
+     * inject, and a profile may omit the account unit: `ctx.get` reads the
+     * same service without the inject requirement and answers undefined when
+     * it is absent. A missing namespace hides that provider's pill.
      */
+    function optionalRemote(ctx, name) {
+      try {
+        return typeof ctx.get === 'function' ? ctx.get(`remote.${name}`) : undefined;
+      } catch {
+        return undefined;
+      }
+    }
+
+    /** Providers whose reader needs a service this profile may omit. */
     const PROVIDER_REQUIREMENTS = {
-      'deepseek-account': (ctx) => ctx.remote !== undefined && ctx.remote.account !== undefined,
+      'deepseek-account': (ctx) => optionalRemote(ctx, 'account') !== undefined,
     };
 
     /**
@@ -350,8 +361,12 @@ window.__ModuleLoader__.load({
           timezoneOffsetSeconds: -new Date().getTimezoneOffset() * 60,
         });
         const done = (phase, extra) => ({ phase, updatedAt: Date.now(), ...extra });
+        const accountRemote = optionalRemote(ctx, 'account');
+        if (accountRemote === undefined) {
+          return done('failed', { reason: 'unsupported-provider' });
+        }
         try {
-          const account = await ctx.remote.account.getState();
+          const account = await accountRemote.getState();
           if (!account.ok) {
             return done('failed', { reason: `state:${failureCode(account.error)}` });
           }
@@ -359,7 +374,7 @@ window.__ModuleLoader__.load({
           if (account.value.status === 'signed-out') {
             return done('failed', { reason: 'signed-out', summary: tr('cost.signedOut'), link });
           }
-          const result = await ctx.remote.account.getBalance(metadata());
+          const result = await accountRemote.getBalance(metadata());
           if (!result.ok) {
             return done('failed', { reason: `balance:${failureCode(result.error)}`, link });
           }
@@ -937,15 +952,14 @@ window.__ModuleLoader__.load({
           /* DSH 0.3 moved the catalog to the models namespace; older hosts
              kept it on the session remote. Read whichever one exists. */
           const readCatalog = () => {
-            const remote = ctx.remote;
             try {
-              if (remote !== undefined && remote.models !== undefined
-                && typeof remote.models.catalog === 'function') {
-                return remote.models.catalog();
+              const models = optionalRemote(ctx, 'models');
+              if (models !== undefined && typeof models.catalog === 'function') {
+                return models.catalog();
               }
-              if (remote !== undefined && remote.session !== undefined
-                && typeof remote.session.modelCatalog === 'function') {
-                return remote.session.modelCatalog();
+              const session = optionalRemote(ctx, 'session');
+              if (session !== undefined && typeof session.modelCatalog === 'function') {
+                return session.modelCatalog();
               }
             } catch {
               return undefined;

@@ -1,6 +1,6 @@
 {
   "name": "@satanfire/dsh-ui-style",
-  "version": "1.2.3",
+  "version": "1.2.4",
   "description": "Color-only Dracula theme for the DSH Web conversation (the host keeps its typography, corners and width), plus a composer balance/quota pill for DeepSeek account and OpenCode Go subscriptions.",
   "type": "module",
   "license": "MIT",
